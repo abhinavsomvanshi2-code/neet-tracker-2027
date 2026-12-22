@@ -1,0 +1,6 @@
+{
+  "name": "NEET 2027 – Mission Control",
+  "description": "AI-powered NEET 2027 preparation tracker with study-plan PDF extraction, structured Physics/Chemistry/Biology syllabus tracking, daily checklists, backlog rescheduling, spaced revision, calendar planning, and mock test analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

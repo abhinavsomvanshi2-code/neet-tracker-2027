@@ -1,0 +1,407 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDateStr(s) {
+      return s is string && s.size() == 10 && s.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidOptionalStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidStringList(listVal, maxItems, maxItemLen) {
+      return listVal is list &&
+        listVal.size() <= maxItems &&
+        (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= maxItemLen));
+    }
+
+    function isValidIntList(listVal, maxItems, minVal, maxVal) {
+      return listVal is list &&
+        listVal.size() <= maxItems &&
+        (listVal.size() == 0 || (listVal[0] is int && listVal[0] >= minVal && listVal[0] <= maxVal));
+    }
+
+    function userExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Entity Blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'name', 'examYear', 'examDate', 'dailyStudyHours',
+          'dailyStudyTime', 'prepLevel', 'physicsStatus', 'chemistryStatus',
+          'biologyStatus', 'targetScore', 'weeklyTestDay', 'revisionIntervals',
+          'phaseShares', 'onboardingCompleted', 'theme', 'remindersEnabled',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'name', 'email', 'examYear', 'examDate', 'dailyStudyHours',
+          'dailyStudyTime', 'prepLevel', 'physicsStatus', 'chemistryStatus',
+          'biologyStatus', 'targetScore', 'weeklyTestDay', 'revisionIntervals',
+          'phaseShares', 'onboardingCompleted', 'theme', 'remindersEnabled',
+          'reminderTime', 'lastMotivation', 'lastMotivationDate',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isValidOptionalStr(data, 'email', 200) &&
+        data.examYear is int && data.examYear >= 2025 && data.examYear <= 2035 &&
+        isValidDateStr(data.examDate) &&
+        data.dailyStudyHours is number && data.dailyStudyHours >= 1 && data.dailyStudyHours <= 18 &&
+        data.dailyStudyTime is string && data.dailyStudyTime.size() <= 80 &&
+        data.prepLevel in ['beginner', 'intermediate', 'advanced', 'revision'] &&
+        data.physicsStatus in ['not_started', 'early', 'halfway', 'mostly_done', 'revision'] &&
+        data.chemistryStatus in ['not_started', 'early', 'halfway', 'mostly_done', 'revision'] &&
+        data.biologyStatus in ['not_started', 'early', 'halfway', 'mostly_done', 'revision'] &&
+        data.targetScore is int && data.targetScore >= 100 && data.targetScore <= 720 &&
+        data.weeklyTestDay in ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] &&
+        isValidIntList(data.revisionIntervals, 8, 0, 180) &&
+        isValidIntList(data.phaseShares, 4, 1, 100) &&
+        data.onboardingCompleted is bool &&
+        data.theme in ['light', 'dark'] &&
+        data.remindersEnabled is bool &&
+        isValidOptionalStr(data, 'reminderTime', 10) &&
+        isValidOptionalStr(data, 'lastMotivation', 400) &&
+        isValidOptionalStr(data, 'lastMotivationDate', 10) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Entity Blueprint: Chapter
+    function isValidChecklist(cl) {
+      return cl is map &&
+        cl.keys().hasOnly([
+          'lectureDone', 'theoryDone', 'conceptDone', 'formulasDone',
+          'ncertDone', 'diagramsDone', 'tablesDone', 'terminologyDone',
+          'dppDone', 'pyqDone', 'revisionDone', 'testDone'
+        ]) &&
+        (!('lectureDone' in cl) || cl.lectureDone is bool) &&
+        (!('theoryDone' in cl) || cl.theoryDone is bool) &&
+        (!('conceptDone' in cl) || cl.conceptDone is bool) &&
+        (!('formulasDone' in cl) || cl.formulasDone is bool) &&
+        (!('ncertDone' in cl) || cl.ncertDone is bool) &&
+        (!('diagramsDone' in cl) || cl.diagramsDone is bool) &&
+        (!('tablesDone' in cl) || cl.tablesDone is bool) &&
+        (!('terminologyDone' in cl) || cl.terminologyDone is bool) &&
+        (!('dppDone' in cl) || cl.dppDone is bool) &&
+        (!('pyqDone' in cl) || cl.pyqDone is bool) &&
+        (!('revisionDone' in cl) || cl.revisionDone is bool) &&
+        (!('testDone' in cl) || cl.testDone is bool);
+    }
+
+    function isValidChapter(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'subject', 'subBranch', 'name', 'sourceType',
+          'sourceVersion', 'topics', 'lectureCount', 'lectureDurationMin',
+          'lecturesCompleted', 'difficulty', 'weightage', 'missingFields',
+          'notes', 'dppTarget', 'dppDone', 'pyqTarget', 'pyqDone',
+          'mcqTarget', 'mcqDone', 'checklist', 'isComplete',
+          'revisionStage', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'subject', 'subBranch', 'name', 'sourceType',
+          'sourceFileName', 'sourceVersion', 'topics', 'lectureCount',
+          'lectureDurationMin', 'lecturesCompleted', 'recommendedDate',
+          'targetDate', 'difficulty', 'weightage', 'missingFields',
+          'notes', 'dppTarget', 'dppDone', 'pyqTarget', 'pyqDone',
+          'mcqTarget', 'mcqDone', 'checklist', 'isComplete',
+          'completedAt', 'nextRevisionDate', 'revisionStage',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.subject in ['physics', 'chemistry', 'biology'] &&
+        data.subBranch in ['physics', 'physical', 'organic', 'inorganic', 'botany', 'zoology'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 180 &&
+        data.sourceType in ['pdf', 'manual', 'neet_reference'] &&
+        isValidOptionalStr(data, 'sourceFileName', 200) &&
+        data.sourceVersion is int && data.sourceVersion >= 1 && data.sourceVersion <= 100 &&
+        isValidStringList(data.topics, 40, 200) &&
+        data.lectureCount is int && data.lectureCount >= 0 && data.lectureCount <= 100 &&
+        data.lectureDurationMin is int && data.lectureDurationMin >= 0 && data.lectureDurationMin <= 600 &&
+        data.lecturesCompleted is int && data.lecturesCompleted >= 0 && data.lecturesCompleted <= 100 &&
+        isValidOptionalStr(data, 'recommendedDate', 20) &&
+        isValidOptionalStr(data, 'targetDate', 20) &&
+        data.difficulty in ['easy', 'medium', 'hard'] &&
+        data.weightage in ['low', 'medium', 'high'] &&
+        isValidStringList(data.missingFields, 10, 120) &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.dppTarget is int && data.dppTarget >= 0 && data.dppTarget <= 50 &&
+        data.dppDone is int && data.dppDone >= 0 && data.dppDone <= 50 &&
+        data.pyqTarget is int && data.pyqTarget >= 0 && data.pyqTarget <= 500 &&
+        data.pyqDone is int && data.pyqDone >= 0 && data.pyqDone <= 500 &&
+        data.mcqTarget is int && data.mcqTarget >= 0 && data.mcqTarget <= 1000 &&
+        data.mcqDone is int && data.mcqDone >= 0 && data.mcqDone <= 1000 &&
+        isValidChecklist(data.checklist) &&
+        data.isComplete is bool &&
+        isValidOptionalStr(data, 'completedAt', 40) &&
+        isValidOptionalStr(data, 'nextRevisionDate', 10) &&
+        data.revisionStage is int && data.revisionStage >= 0 && data.revisionStage <= 10 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Entity Blueprint: DailyTask
+    function isValidDailyTask(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'date', 'subject', 'subBranch', 'chapterName',
+          'title', 'description', 'taskType', 'estimatedMinutes',
+          'priority', 'status', 'order', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'date', 'subject', 'subBranch', 'chapterId',
+          'chapterName', 'title', 'description', 'taskType',
+          'estimatedMinutes', 'priority', 'status', 'revisionIntervalDay',
+          'completedAt', 'originalDate', 'order', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        isValidDateStr(data.date) &&
+        data.subject in ['physics', 'chemistry', 'biology', 'general'] &&
+        data.subBranch in ['physics', 'physical', 'organic', 'inorganic', 'botany', 'zoology', 'general'] &&
+        isValidOptionalStr(data, 'chapterId', 128) &&
+        data.chapterName is string && data.chapterName.size() <= 180 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 220 &&
+        data.description is string && data.description.size() <= 600 &&
+        data.taskType in ['lecture', 'theory', 'ncert', 'formula', 'diagram', 'dpp', 'pyq', 'mcq', 'revision', 'test', 'analysis', 'backlog'] &&
+        data.estimatedMinutes is int && data.estimatedMinutes >= 5 && data.estimatedMinutes <= 600 &&
+        data.priority in ['high', 'medium', 'low'] &&
+        data.status in ['pending', 'completed', 'backlog'] &&
+        (!('revisionIntervalDay' in data) || (data.revisionIntervalDay is int && data.revisionIntervalDay >= 0 && data.revisionIntervalDay <= 180)) &&
+        isValidOptionalStr(data, 'completedAt', 40) &&
+        isValidOptionalStr(data, 'originalDate', 10) &&
+        data.order is int && data.order >= 0 && data.order <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Entity Blueprint: MockTest
+    function isValidMockTest(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'name', 'date', 'testType',
+          'physicsCorrect', 'physicsIncorrect', 'physicsUnattempted',
+          'chemistryCorrect', 'chemistryIncorrect', 'chemistryUnattempted',
+          'biologyCorrect', 'biologyIncorrect', 'biologyUnattempted',
+          'physicsMarks', 'chemistryMarks', 'biologyMarks',
+          'totalMarks', 'totalQuestions', 'accuracy',
+          'weakChapters', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'name', 'date', 'testType',
+          'physicsCorrect', 'physicsIncorrect', 'physicsUnattempted',
+          'chemistryCorrect', 'chemistryIncorrect', 'chemistryUnattempted',
+          'biologyCorrect', 'biologyIncorrect', 'biologyUnattempted',
+          'physicsMarks', 'chemistryMarks', 'biologyMarks',
+          'totalMarks', 'totalQuestions', 'accuracy',
+          'weakChapters', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        isValidDateStr(data.date) &&
+        data.testType in ['full', 'part', 'chapter'] &&
+        data.physicsCorrect is int && data.physicsCorrect >= 0 && data.physicsCorrect <= 200 &&
+        data.physicsIncorrect is int && data.physicsIncorrect >= 0 && data.physicsIncorrect <= 200 &&
+        data.physicsUnattempted is int && data.physicsUnattempted >= 0 && data.physicsUnattempted <= 200 &&
+        data.chemistryCorrect is int && data.chemistryCorrect >= 0 && data.chemistryCorrect <= 200 &&
+        data.chemistryIncorrect is int && data.chemistryIncorrect >= 0 && data.chemistryIncorrect <= 200 &&
+        data.chemistryUnattempted is int && data.chemistryUnattempted >= 0 && data.chemistryUnattempted <= 200 &&
+        data.biologyCorrect is int && data.biologyCorrect >= 0 && data.biologyCorrect <= 200 &&
+        data.biologyIncorrect is int && data.biologyIncorrect >= 0 && data.biologyIncorrect <= 200 &&
+        data.biologyUnattempted is int && data.biologyUnattempted >= 0 && data.biologyUnattempted <= 200 &&
+        data.physicsMarks is int && data.physicsMarks >= -200 && data.physicsMarks <= 800 &&
+        data.chemistryMarks is int && data.chemistryMarks >= -200 && data.chemistryMarks <= 800 &&
+        data.biologyMarks is int && data.biologyMarks >= -200 && data.biologyMarks <= 800 &&
+        data.totalMarks is int && data.totalMarks >= -600 && data.totalMarks <= 1200 &&
+        data.totalQuestions is int && data.totalQuestions >= 0 && data.totalQuestions <= 600 &&
+        data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 100 &&
+        isValidStringList(data.weakChapters, 20, 120) &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Entity Blueprint: PdfUploadRecord
+    function isValidPdfUpload(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'subject', 'fileName', 'version',
+          'uploadedAt', 'chaptersExtracted', 'summary',
+          'missingInfoNotes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'subject', 'fileName', 'version',
+          'uploadedAt', 'chaptersExtracted', 'summary',
+          'missingInfoNotes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.subject in ['physics', 'chemistry', 'biology'] &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.version is int && data.version >= 1 && data.version <= 100 &&
+        data.uploadedAt is string && data.uploadedAt.size() <= 40 &&
+        data.chaptersExtracted is int && data.chaptersExtracted >= 0 && data.chaptersExtracted <= 200 &&
+        data.summary is string && data.summary.size() <= 600 &&
+        isValidStringList(data.missingInfoNotes, 15, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // User profile document
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'email', 'examYear', 'examDate', 'dailyStudyHours',
+          'dailyStudyTime', 'prepLevel', 'physicsStatus', 'chemistryStatus',
+          'biologyStatus', 'targetScore', 'weeklyTestDay', 'revisionIntervals',
+          'phaseShares', 'onboardingCompleted', 'theme', 'remindersEnabled',
+          'reminderTime', 'lastMotivation', 'lastMotivationDate', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // Chapters subcollection
+      match /chapters/{chapterId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(chapterId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(chapterId) &&
+          isValidChapter(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          userExists(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(chapterId) &&
+          isValidChapter(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'subject', 'subBranch', 'name', 'sourceType', 'sourceFileName',
+            'sourceVersion', 'topics', 'lectureCount', 'lectureDurationMin',
+            'lecturesCompleted', 'recommendedDate', 'targetDate', 'difficulty',
+            'weightage', 'missingFields', 'notes', 'dppTarget', 'dppDone',
+            'pyqTarget', 'pyqDone', 'mcqTarget', 'mcqDone', 'checklist',
+            'isComplete', 'completedAt', 'nextRevisionDate', 'revisionStage',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(chapterId);
+      }
+
+      // Daily tasks subcollection
+      match /tasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(taskId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(taskId) &&
+          isValidDailyTask(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          userExists(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(taskId) &&
+          isValidDailyTask(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'subject', 'subBranch', 'chapterId', 'chapterName',
+            'title', 'description', 'taskType', 'estimatedMinutes',
+            'priority', 'status', 'revisionIntervalDay', 'completedAt',
+            'originalDate', 'order', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(taskId);
+      }
+
+      // Mock tests subcollection
+      match /mockTests/{testId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(testId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(testId) &&
+          isValidMockTest(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          userExists(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(testId) &&
+          isValidMockTest(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'date', 'testType',
+            'physicsCorrect', 'physicsIncorrect', 'physicsUnattempted',
+            'chemistryCorrect', 'chemistryIncorrect', 'chemistryUnattempted',
+            'biologyCorrect', 'biologyIncorrect', 'biologyUnattempted',
+            'physicsMarks', 'chemistryMarks', 'biologyMarks',
+            'totalMarks', 'totalQuestions', 'accuracy',
+            'weakChapters', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(testId);
+      }
+
+      // PDF uploads metadata subcollection
+      match /pdfUploads/{uploadId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(uploadId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(uploadId) &&
+          isValidPdfUpload(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          userExists(userId);
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(uploadId);
+      }
+    }
+  }
+}
